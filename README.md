@@ -21,7 +21,10 @@ against a small port layer that stands in for the hardware. Try it by building a
 - The six buttons behave like the real switches: the firmware's own input service does the
   debounce and short, long (300 ms) and repeat (150 ms) timing, so holds work (hold Up to lock,
   three Backs to unlock, hold Back for 5 s to power off).
-- Settings and the dolphin's progress are saved in IndexedDB and come back on the next visit.
+- Settings and the dolphin's progress are saved in IndexedDB and come back on the next visit,
+  including the ones the firmware keeps in RTC backup registers (left handed mode, log level,
+  units and time and date formats, the clock). A reload clears what a reset would: boot mode,
+  fault data, the lock flag and the PIN.
 - The piezo speaker plays through Web Audio once the page has had a user gesture.
 - LCD backlight, the RGB LED and the vibro motor are reported to the page.
 - Clock alarms are wired to the emulated RTC (checked every 250 ms; not yet tested end to end).
@@ -85,6 +88,9 @@ Messages to the worker: `init` (`moduleUrl`, `wasmUrl`, `sdUrl`, `name`, `storag
 `input` (`key` 0 to 5 = up, down, right, left, ok, back; `pressed`), `pause`, `resume`,
 `awake` (keep the backlight on), `wake` (backlight on like a key press), `battery`, `flush`,
 `reset-storage`.
+
+Saved state lives in the IndexedDB database `flipper-wasm-<storageKey>`: the SD files under
+`/sd/.int` and `/sd/apps_data`, plus the RTC backup registers under the key `rtc:backup`.
 
 Messages from it: `ready`, `frame` (1024 bytes in u8g2 tile layout, plus the canvas
 orientation), `hw` (LED, backlight, vibro), `speaker`, `power`, `stats`, `crash`, `log`.

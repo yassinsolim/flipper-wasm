@@ -8,6 +8,8 @@
 #include <strings.h>
 #include <time.h>
 
+#include <emscripten.h>
+
 #include <furi.h>
 #include <furi_hal.h>
 
@@ -197,6 +199,8 @@ void wasm_gpio_fire_interrupt(const GpioPin* gpio) {
 /******************* rtc *******************/
 
 static uint32_t rtc_registers[FuriHalRtcRegisterMAX];
+/* bumps when a register worth keeping across reloads changes */
+static uint32_t rtc_backup_seq = 0;
 static uint8_t rtc_log_level = 0; /* FuriLogLevelDefault */
 static FuriHalRtcLogDevice rtc_log_device = FuriHalRtcLogDeviceUsart;
 static FuriHalRtcLogBaudRate rtc_log_baud = FuriHalRtcLogBaudRate230400;
@@ -220,6 +224,7 @@ void furi_hal_rtc_deinit_early(void) {
 }
 
 void furi_hal_rtc_init(void) {
+    if(rtc_log_level) furi_log_set_level(rtc_log_level);
 }
 
 void furi_hal_rtc_prepare_for_shutdown(void) {
@@ -241,6 +246,7 @@ void furi_hal_rtc_set_register(FuriHalRtcRegister reg, uint32_t value) {
 }
 
 void furi_hal_rtc_set_log_level(uint8_t level) {
+    rtc_backup_seq++;
     rtc_log_level = level;
     furi_log_set_level(level);
 }
@@ -250,6 +256,7 @@ uint8_t furi_hal_rtc_get_log_level(void) {
 }
 
 void furi_hal_rtc_set_log_device(FuriHalRtcLogDevice device) {
+    rtc_backup_seq++;
     rtc_log_device = device;
 }
 
@@ -258,6 +265,7 @@ FuriHalRtcLogDevice furi_hal_rtc_get_log_device(void) {
 }
 
 void furi_hal_rtc_set_log_baud_rate(FuriHalRtcLogBaudRate baud_rate) {
+    rtc_backup_seq++;
     rtc_log_baud = baud_rate;
 }
 
@@ -266,10 +274,12 @@ FuriHalRtcLogBaudRate furi_hal_rtc_get_log_baud_rate(void) {
 }
 
 void furi_hal_rtc_set_flag(FuriHalRtcFlag flag) {
+    rtc_backup_seq++;
     rtc_flags |= flag;
 }
 
 void furi_hal_rtc_reset_flag(FuriHalRtcFlag flag) {
+    rtc_backup_seq++;
     rtc_flags &= ~flag;
 }
 
@@ -286,6 +296,7 @@ FuriHalRtcBootMode furi_hal_rtc_get_boot_mode(void) {
 }
 
 void furi_hal_rtc_set_heap_track_mode(FuriHalRtcHeapTrackMode mode) {
+    rtc_backup_seq++;
     rtc_heap_track = mode;
 }
 
@@ -294,6 +305,7 @@ FuriHalRtcHeapTrackMode furi_hal_rtc_get_heap_track_mode(void) {
 }
 
 void furi_hal_rtc_set_locale_units(FuriHalRtcLocaleUnits value) {
+    rtc_backup_seq++;
     rtc_units = value;
 }
 
@@ -302,6 +314,7 @@ FuriHalRtcLocaleUnits furi_hal_rtc_get_locale_units(void) {
 }
 
 void furi_hal_rtc_set_locale_timeformat(FuriHalRtcLocaleTimeFormat value) {
+    rtc_backup_seq++;
     rtc_time_format = value;
 }
 
@@ -310,6 +323,7 @@ FuriHalRtcLocaleTimeFormat furi_hal_rtc_get_locale_timeformat(void) {
 }
 
 void furi_hal_rtc_set_locale_dateformat(FuriHalRtcLocaleDateFormat value) {
+    rtc_backup_seq++;
     rtc_date_format = value;
 }
 
@@ -330,6 +344,7 @@ void furi_hal_rtc_get_datetime(DateTime* datetime) {
 }
 
 void furi_hal_rtc_set_datetime(DateTime* datetime) {
+    rtc_backup_seq++;
     int64_t wanted = datetime_datetime_to_timestamp(datetime);
     int64_t current = rtc_local_now() - rtc_offset_seconds;
     rtc_offset_seconds = wanted - current;
@@ -397,4 +412,78 @@ void wasm_rtc_alarm_poll(void) {
     } else if(fired_minute == minute_key) {
         fired_minute = -1;
     }
+}
+
+/******************* backup registers across reloads *******************/
+
+/* a reload is like the device's reset: settings kept in backup registers survive
+ * (hand orientation, log level, locale, heap tracking, the clock's offset), while
+ * one-shot and security state starts clear (boot mode, fault data, update index,
+ * the lock flag, pin value and pin fails, so a pin is forgotten on reload) */
+#define WASM_RTC_BACKUP_MAGIC   0x52544342u
+#define WASM_RTC_BACKUP_VERSION 1u
+#define WASM_RTC_KEPT_FLAGS                                                         \
+    (FuriHalRtcFlagDebug | FuriHalRtcFlagHandOrient | FuriHalRtcFlagLegacySleep | \
+     FuriHalRtcFlagStealthMode | FuriHalRtcFlagDetailedFilename)
+
+typedef struct {
+    uint32_t magic;
+    uint32_t version;
+    uint32_t flags;
+    uint8_t log_level;
+    uint8_t log_device;
+    uint8_t log_baud;
+    uint8_t heap_track;
+    uint8_t units;
+    uint8_t time_format;
+    uint8_t date_format;
+    uint8_t reserved;
+    int64_t offset_seconds;
+} WasmRtcBackup;
+
+static WasmRtcBackup rtc_backup;
+
+EMSCRIPTEN_KEEPALIVE uint32_t flipper_rtc_seq(void) {
+    return rtc_backup_seq;
+}
+
+EMSCRIPTEN_KEEPALIVE uint32_t flipper_rtc_size(void) {
+    return sizeof(WasmRtcBackup);
+}
+
+EMSCRIPTEN_KEEPALIVE const WasmRtcBackup* flipper_rtc_save(void) {
+    rtc_backup = (WasmRtcBackup){
+        .magic = WASM_RTC_BACKUP_MAGIC,
+        .version = WASM_RTC_BACKUP_VERSION,
+        .flags = rtc_flags & WASM_RTC_KEPT_FLAGS,
+        .log_level = rtc_log_level,
+        .log_device = (uint8_t)rtc_log_device,
+        .log_baud = (uint8_t)rtc_log_baud,
+        .heap_track = (uint8_t)rtc_heap_track,
+        .units = (uint8_t)rtc_units,
+        .time_format = (uint8_t)rtc_time_format,
+        .date_format = (uint8_t)rtc_date_format,
+        .offset_seconds = rtc_offset_seconds,
+    };
+    return &rtc_backup;
+}
+
+/* called before boot; returns false for anything that isn't a backup of ours */
+EMSCRIPTEN_KEEPALIVE bool flipper_rtc_restore(const uint8_t* data, uint32_t size) {
+    if(!data || size != sizeof(WasmRtcBackup)) return false;
+    WasmRtcBackup backup;
+    memcpy(&backup, data, sizeof(backup));
+    if(backup.magic != WASM_RTC_BACKUP_MAGIC || backup.version != WASM_RTC_BACKUP_VERSION) {
+        return false;
+    }
+    rtc_flags = backup.flags & WASM_RTC_KEPT_FLAGS;
+    rtc_log_level = backup.log_level;
+    rtc_log_device = (FuriHalRtcLogDevice)backup.log_device;
+    rtc_log_baud = (FuriHalRtcLogBaudRate)backup.log_baud;
+    rtc_heap_track = (FuriHalRtcHeapTrackMode)backup.heap_track;
+    rtc_units = (FuriHalRtcLocaleUnits)backup.units;
+    rtc_time_format = (FuriHalRtcLocaleTimeFormat)backup.time_format;
+    rtc_date_format = (FuriHalRtcLocaleDateFormat)backup.date_format;
+    rtc_offset_seconds = backup.offset_seconds;
+    return true;
 }
