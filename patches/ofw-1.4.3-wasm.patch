@@ -1,0 +1,115 @@
+diff --git a/applications/services/loader/loader.c b/applications/services/loader/loader.c
+index 341994a..8947e4e 100644
+--- a/applications/services/loader/loader.c
++++ b/applications/services/loader/loader.c
+@@ -551,7 +551,9 @@ static LoaderMessageLoaderStatusResult loader_start_external_app(
+             FURI_LOG_W(TAG, "Triggering BP for debugger");
+             /* After hitting this, you can set breakpoints in your .fap's code
+              * Note that you have to toggle breakpoints that were set before */
++#ifndef FURI_WASM
+             __asm volatile("bkpt 0");
++#endif
+         }
+ 
+         loader_start_app_thread(loader, FlipperInternalApplicationFlagDefault);
+diff --git a/applications/settings/about/about.c b/applications/settings/about/about.c
+index e066db2..adf243e 100644
+--- a/applications/settings/about/about.c
++++ b/applications/settings/about/about.c
+@@ -14,6 +14,21 @@
+ 
+ typedef DialogMessageButton (*AboutDialogScreen)(DialogsApp* dialogs, DialogMessage* message);
+ 
++#ifdef FURI_WASM
++// gplv3 appropriate legal notice for the browser build
++static DialogMessageButton about_screen_wasm(DialogsApp* dialogs, DialogMessage* message) {
++    dialog_message_set_header(message, "Browser build", 0, 0, AlignLeft, AlignTop);
++    dialog_message_set_text(
++        message,
++        "Unofficial, modified.\nGPL-3.0, no warranty.\nSource: github.com/\nyassinsolim/flipper-wasm",
++        0,
++        12,
++        AlignLeft,
++        AlignTop);
++    return dialog_message_show(dialogs, message);
++}
++#endif
++
+ static DialogMessageButton about_screen_product(DialogsApp* dialogs, DialogMessage* message) {
+     DialogMessageButton result;
+ 
+@@ -197,6 +212,9 @@ static DialogMessageButton about_screen_fw_version(DialogsApp* dialogs, DialogMe
+ }
+ 
+ const AboutDialogScreen about_screens[] = {
++#ifdef FURI_WASM
++    about_screen_wasm,
++#endif
+     about_screen_product,
+     about_screen_compliance,
+     about_screen_address,
+diff --git a/furi/core/check.h b/furi/core/check.h
+index a2b7dd1..31bb9d4 100644
+--- a/furi/core/check.h
++++ b/furi/core/check.h
+@@ -30,6 +30,14 @@ FURI_NORETURN void __furi_crash_implementation(void);
+ /** Halt system */
+ FURI_NORETURN void __furi_halt_implementation(void);
+ 
++#ifdef FURI_WASM
++// no r12 trick in webassembly: pass the message and location directly
++FURI_NORETURN void __furi_crash_wasm(const void* message, const char* file, int line);
++FURI_NORETURN void __furi_halt_wasm(const void* message, const char* file, int line);
++
++#define __furi_crash(message) __furi_crash_wasm((const void*)(message), __FILE__, __LINE__)
++#define __furi_halt(message)  __furi_halt_wasm((const void*)(message), __FILE__, __LINE__)
++#else
+ /** Crash system with message. Show message after reboot. */
+ #define __furi_crash(message)                                 \
+     do {                                                      \
+@@ -37,6 +45,7 @@ FURI_NORETURN void __furi_halt_implementation(void);
+         asm volatile("sukima%=:" : : "r"(r12));               \
+         __furi_crash_implementation();                        \
+     } while(0)
++#endif
+ 
+ /** Crash system
+  *
+@@ -44,6 +53,7 @@ FURI_NORETURN void __furi_halt_implementation(void);
+  */
+ #define furi_crash(...) M_APPLY(__furi_crash, M_IF_EMPTY(__VA_ARGS__)((NULL), (__VA_ARGS__)))
+ 
++#ifndef FURI_WASM
+ /** Halt system with message. */
+ #define __furi_halt(message)                                  \
+     do {                                                      \
+@@ -51,6 +61,7 @@ FURI_NORETURN void __furi_halt_implementation(void);
+         asm volatile("sukima%=:" : : "r"(r12));               \
+         __furi_halt_implementation();                         \
+     } while(0)
++#endif
+ 
+ /** Halt system
+  *
+@@ -98,12 +109,21 @@ FURI_NORETURN void __furi_halt_implementation(void);
+ #define furi_assert(...) \
+     M_APPLY(__furi_assert, M_DEFAULT_ARGS(2, (__FURI_ASSERT_MESSAGE_FLAG), __VA_ARGS__))
+ 
++#ifdef FURI_WASM
++#define furi_break(__e)         \
++    do {                        \
++        if(!(__e)) {            \
++            __builtin_trap();   \
++        }                       \
++    } while(0)
++#else
+ #define furi_break(__e)             \
+     do {                            \
+         if(!(__e)) {                \
+             asm volatile("bkpt 0"); \
+         }                           \
+     } while(0)
++#endif
+ 
+ #ifdef __cplusplus
+ }

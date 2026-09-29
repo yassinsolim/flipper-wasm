@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Flipper firmware in WebAssembly: prototype</title>
+        <link rel="stylesheet" href="./prototype.css" />
+    </head>
+    <body>
+        <main class="stage">
+            <section class="device-wrap">
+                <div class="device" id="device" aria-label="Flipper Zero emulator">
+                    <div class="shell">
+                        <div class="bezel">
+                            <div class="lcd" id="lcd-slot"></div>
+                            <div class="led" id="led" title="status led"></div>
+                        </div>
+                        <div class="controls">
+                            <div class="dpad">
+                                <button class="dir up" data-button="up" aria-label="Up"><span>&#9650;</span></button>
+                                <button class="dir right" data-button="right" aria-label="Right"><span>&#9654;</span></button>
+                                <button class="dir down" data-button="down" aria-label="Down"><span>&#9660;</span></button>
+                                <button class="dir left" data-button="left" aria-label="Left"><span>&#9664;</span></button>
+                                <button class="ok" data-button="ok" aria-label="OK"></button>
+                            </div>
+                            <button class="back" data-button="back" aria-label="Back"><span>&#8617;</span></button>
+                        </div>
+                    </div>
+                </div>
+                <div class="overlay" id="overlay" hidden>
+                    <p id="overlay-text"></p>
+                    <button id="reboot">Reboot</button>
+                </div>
+            </section>
+
+            <aside class="panel">
+                <h1>Official firmware 1.4.3, compiled to WebAssembly</h1>
+                <p class="status"><span id="state">loading</span> <span id="stats"></span></p>
+                <div class="actions">
+                    <button id="pause">Pause</button>
+                    <button id="reboot-now">Reboot</button>
+                </div>
+                <h2>Controls</h2>
+                <ul class="keys">
+                    <li><kbd>&larr;</kbd><kbd>&uarr;</kbd><kbd>&darr;</kbd><kbd>&rarr;</kbd> d-pad, hold to scroll</li>
+                    <li><kbd>Enter</kbd> or <kbd>Space</kbd> OK</li>
+                    <li><kbd>Backspace</kbd> or <kbd>Esc</kbd> Back, hold to leave an app</li>
+                </ul>
+                <h2>On the desktop</h2>
+                <ul>
+                    <li>OK: main menu. Down: file browser. Up: lock menu (hold Up to lock, then Back three times).</li>
+                    <li>Main menu &rarr; Apps &rarr; Games &rarr; Snake Game.</li>
+                    <li>Radio, NFC, RFID, IR, GPIO and USB apps open an honest "needs hardware" screen.</li>
+                </ul>
+                <p class="legal">
+                    Unofficial fan build, not affiliated with or endorsed by Flipper Devices Inc.
+                    Firmware: <a href="https://github.com/flipperdevices/flipperzero-firmware">flipperzero-firmware</a> 1.4.3,
+                    GPL-3.0, modified to run in a browser, no warranty. Source:
+                    <a href="https://github.com/yassinsolim/flipper-wasm">github.com/yassinsolim/flipper-wasm</a>.
+                </p>
+            </aside>
+        </main>
+        <script type="module" src="./prototype.js"></script>
+    </body>
+</html>

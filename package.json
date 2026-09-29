@@ -1,0 +1,14 @@
+{
+    "name": "flipper-wasm",
+    "private": true,
+    "license": "GPL-3.0-or-later",
+    "type": "module",
+    "description": "The official Flipper Zero firmware compiled to WebAssembly (unofficial port)",
+    "scripts": {
+        "build": "sh tools/build.sh",
+        "smoke": "node tools/node_smoke.mjs build/wasm-release \"wait:2000,ok,down,ok\""
+    },
+    "devDependencies": {
+        "playwright": "^1.58.2"
+    }
+}

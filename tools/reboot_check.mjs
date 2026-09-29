@@ -1,0 +1,24 @@
+import { chromium } from 'playwright';
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
+const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+const errors = []; page.on('pageerror', e => errors.push(String(e)));
+const states = []; await page.exposeFunction('logState', s => states.push(s));
+await page.goto(process.argv[2] || 'http://127.0.0.1:5391/');
+await page.waitForFunction(() => document.getElementById('state').textContent === 'running');
+await page.evaluate(() => window.flipper().addEventListener('state', e => window.logState(e.detail.state)));
+const tap = async (k, hold = 100, after = 350) => { await page.keyboard.down(k); await page.waitForTimeout(hold); await page.keyboard.up(k); await page.waitForTimeout(after); };
+await page.waitForTimeout(1200);
+await page.click('#reboot-now');
+await page.waitForFunction(() => document.getElementById('state').textContent === 'running');
+await page.waitForTimeout(1500);
+// settings > power > reboot
+await tap('Enter'); await tap('ArrowUp'); await tap('ArrowUp'); await tap('Enter', 100, 700);
+for (let i = 0; i < 3; i++) await tap('ArrowDown');
+await tap('Enter', 100, 900);
+await page.locator('#device').screenshot({ path: (process.env.OUT || '/tmp') + '/power-menu.png' });
+await tap('ArrowDown'); await tap('Enter', 100, 900);
+await page.locator('#device').screenshot({ path: (process.env.OUT || '/tmp') + '/reboot-menu.png' });
+await tap('ArrowDown'); await tap('Enter', 100, 900); await tap('ArrowRight', 100, 3500);
+await page.locator('#device').screenshot({ path: (process.env.OUT || '/tmp') + '/after-reboot.png' });
+console.log(JSON.stringify({ states, final: await page.evaluate(() => document.getElementById('state').textContent), errors }));
+await browser.close();

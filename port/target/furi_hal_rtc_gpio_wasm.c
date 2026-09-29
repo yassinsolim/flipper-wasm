@@ -1,0 +1,400 @@
+/*
+ * rtc, gpio and pin resources for the webassembly target.
+ * the rtc follows the browser clock (plus any offset set from settings);
+ * the six buttons are real gpio pins as far as the input service can tell.
+ * gpl-3.0-or-later.
+ */
+#include <string.h>
+#include <strings.h>
+#include <time.h>
+
+#include <furi.h>
+#include <furi_hal.h>
+
+/******************* pins *******************/
+
+#define PIN(n) ((uint16_t)(1u << (n)))
+
+const GpioPin gpio_swdio = {.port = WasmGpioPortA, .pin = PIN(13)};
+const GpioPin gpio_swclk = {.port = WasmGpioPortA, .pin = PIN(14)};
+const GpioPin gpio_vibro = {.port = WasmGpioPortA, .pin = PIN(8)};
+const GpioPin gpio_ibutton = {.port = WasmGpioPortB, .pin = PIN(14)};
+const GpioPin gpio_cc1101_g0 = {.port = WasmGpioPortA, .pin = PIN(1)};
+const GpioPin gpio_rf_sw_0 = {.port = WasmGpioPortC, .pin = PIN(4)};
+const GpioPin gpio_subghz_cs = {.port = WasmGpioPortD, .pin = PIN(0)};
+const GpioPin gpio_display_cs = {.port = WasmGpioPortC, .pin = PIN(11)};
+const GpioPin gpio_display_rst_n = {.port = WasmGpioPortB, .pin = PIN(0)};
+const GpioPin gpio_display_di = {.port = WasmGpioPortB, .pin = PIN(1)};
+const GpioPin gpio_sdcard_cs = {.port = WasmGpioPortC, .pin = PIN(12)};
+const GpioPin gpio_sdcard_cd = {.port = WasmGpioPortC, .pin = PIN(10)};
+const GpioPin gpio_nfc_cs = {.port = WasmGpioPortE, .pin = PIN(4)};
+const GpioPin gpio_button_up = {.port = WasmGpioPortB, .pin = PIN(10)};
+const GpioPin gpio_button_down = {.port = WasmGpioPortC, .pin = PIN(6)};
+const GpioPin gpio_button_right = {.port = WasmGpioPortB, .pin = PIN(12)};
+const GpioPin gpio_button_left = {.port = WasmGpioPortB, .pin = PIN(11)};
+const GpioPin gpio_button_ok = {.port = WasmGpioPortH, .pin = PIN(3)};
+const GpioPin gpio_button_back = {.port = WasmGpioPortC, .pin = PIN(13)};
+const GpioPin gpio_spi_d_miso = {.port = WasmGpioPortC, .pin = PIN(2)};
+const GpioPin gpio_spi_d_mosi = {.port = WasmGpioPortB, .pin = PIN(15)};
+const GpioPin gpio_spi_d_sck = {.port = WasmGpioPortD, .pin = PIN(1)};
+const GpioPin gpio_spi_r_miso = {.port = WasmGpioPortB, .pin = PIN(4)};
+const GpioPin gpio_spi_r_mosi = {.port = WasmGpioPortB, .pin = PIN(5)};
+const GpioPin gpio_spi_r_sck = {.port = WasmGpioPortA, .pin = PIN(5)};
+const GpioPin gpio_ext_pc0 = {.port = WasmGpioPortC, .pin = PIN(0)};
+const GpioPin gpio_ext_pc1 = {.port = WasmGpioPortC, .pin = PIN(1)};
+const GpioPin gpio_ext_pc3 = {.port = WasmGpioPortC, .pin = PIN(3)};
+const GpioPin gpio_ext_pb2 = {.port = WasmGpioPortB, .pin = PIN(2)};
+const GpioPin gpio_ext_pb3 = {.port = WasmGpioPortB, .pin = PIN(3)};
+const GpioPin gpio_ext_pa4 = {.port = WasmGpioPortA, .pin = PIN(4)};
+const GpioPin gpio_ext_pa6 = {.port = WasmGpioPortA, .pin = PIN(6)};
+const GpioPin gpio_ext_pa7 = {.port = WasmGpioPortA, .pin = PIN(7)};
+const GpioPin gpio_nfc_irq_rfid_pull = {.port = WasmGpioPortA, .pin = PIN(2)};
+const GpioPin gpio_rfid_carrier_out = {.port = WasmGpioPortB, .pin = PIN(13)};
+const GpioPin gpio_rfid_data_in = {.port = WasmGpioPortC, .pin = PIN(5)};
+const GpioPin gpio_rfid_carrier = {.port = WasmGpioPortA, .pin = PIN(15)};
+const GpioPin gpio_infrared_rx = {.port = WasmGpioPortA, .pin = PIN(0)};
+const GpioPin gpio_infrared_tx = {.port = WasmGpioPortB, .pin = PIN(9)};
+const GpioPin gpio_usart_tx = {.port = WasmGpioPortB, .pin = PIN(6)};
+const GpioPin gpio_usart_rx = {.port = WasmGpioPortB, .pin = PIN(7)};
+const GpioPin gpio_i2c_power_sda = {.port = WasmGpioPortA, .pin = PIN(10)};
+const GpioPin gpio_i2c_power_scl = {.port = WasmGpioPortA, .pin = PIN(9)};
+const GpioPin gpio_speaker = {.port = WasmGpioPortB, .pin = PIN(8)};
+const GpioPin gpio_periph_power = {.port = WasmGpioPortA, .pin = PIN(3)};
+const GpioPin gpio_usb_dm = {.port = WasmGpioPortA, .pin = PIN(11)};
+const GpioPin gpio_usb_dp = {.port = WasmGpioPortA, .pin = PIN(12)};
+
+const InputPin input_pins[] = {
+    {.gpio = &gpio_button_up, .key = InputKeyUp, .inverted = true, .name = "Up"},
+    {.gpio = &gpio_button_down, .key = InputKeyDown, .inverted = true, .name = "Down"},
+    {.gpio = &gpio_button_right, .key = InputKeyRight, .inverted = true, .name = "Right"},
+    {.gpio = &gpio_button_left, .key = InputKeyLeft, .inverted = true, .name = "Left"},
+    {.gpio = &gpio_button_ok, .key = InputKeyOk, .inverted = false, .name = "OK"},
+    {.gpio = &gpio_button_back, .key = InputKeyBack, .inverted = true, .name = "Back"},
+};
+
+const size_t input_pins_count = COUNT_OF(input_pins);
+
+const GpioPinRecord gpio_pins[] = {
+    {.pin = &gpio_ext_pa7, .name = "PA7", .channel = FuriHalAdcChannel12, .number = 2},
+    {.pin = &gpio_ext_pa6, .name = "PA6", .channel = FuriHalAdcChannel11, .number = 3},
+    {.pin = &gpio_ext_pa4, .name = "PA4", .channel = FuriHalAdcChannel9, .number = 4},
+    {.pin = &gpio_ext_pb3, .name = "PB3", .channel = FuriHalAdcChannelNone, .number = 5},
+    {.pin = &gpio_ext_pb2, .name = "PB2", .channel = FuriHalAdcChannelNone, .number = 6},
+    {.pin = &gpio_ext_pc3, .name = "PC3", .channel = FuriHalAdcChannel4, .number = 7},
+    {.pin = &gpio_swclk, .name = "PA14", .channel = FuriHalAdcChannelNone, .number = 10, .debug = true},
+    {.pin = &gpio_swdio, .name = "PA13", .channel = FuriHalAdcChannelNone, .number = 12, .debug = true},
+    {.pin = &gpio_usart_tx, .name = "PB6", .channel = FuriHalAdcChannelNone, .number = 13, .debug = true},
+    {.pin = &gpio_usart_rx, .name = "PB7", .channel = FuriHalAdcChannelNone, .number = 14, .debug = true},
+    {.pin = &gpio_ext_pc1, .name = "PC1", .channel = FuriHalAdcChannel2, .number = 15},
+    {.pin = &gpio_ext_pc0, .name = "PC0", .channel = FuriHalAdcChannel1, .number = 16},
+    {.pin = &gpio_ibutton, .name = "PB14", .channel = FuriHalAdcChannelNone, .number = 17, .debug = true},
+};
+
+const size_t gpio_pins_count = COUNT_OF(gpio_pins);
+
+void furi_hal_resources_init_early(void) {
+    /* idle button levels: pulled up (active low) except ok */
+    for(size_t i = 0; i < input_pins_count; i++) {
+        furi_hal_gpio_write(input_pins[i].gpio, input_pins[i].inverted);
+    }
+}
+
+void furi_hal_resources_deinit_early(void) {
+}
+
+void furi_hal_resources_init(void) {
+}
+
+int32_t furi_hal_resources_get_ext_pin_number(const GpioPin* gpio) {
+    for(size_t i = 0; i < gpio_pins_count; i++) {
+        if(gpio_pins[i].pin == gpio) return gpio_pins[i].number;
+    }
+    return -1;
+}
+
+const GpioPinRecord* furi_hal_resources_pin_by_name(const char* name) {
+    for(size_t i = 0; i < gpio_pins_count; i++) {
+        if(strcasecmp(gpio_pins[i].name, name) == 0) return &gpio_pins[i];
+    }
+    return NULL;
+}
+
+const GpioPinRecord* furi_hal_resources_pin_by_number(uint8_t number) {
+    for(size_t i = 0; i < gpio_pins_count; i++) {
+        if(gpio_pins[i].number == number) return &gpio_pins[i];
+    }
+    return NULL;
+}
+
+/******************* gpio *******************/
+
+volatile uint16_t wasm_gpio_level[WasmGpioPortCount];
+static volatile GpioInterrupt gpio_interrupt[GPIO_NUMBER];
+
+static uint8_t gpio_line(const GpioPin* gpio) {
+    return (uint8_t)__builtin_ctz(gpio->pin);
+}
+
+void furi_hal_gpio_init_simple(const GpioPin* gpio, const GpioMode mode) {
+    UNUSED(gpio);
+    UNUSED(mode);
+}
+
+void furi_hal_gpio_init(
+    const GpioPin* gpio,
+    const GpioMode mode,
+    const GpioPull pull,
+    const GpioSpeed speed) {
+    UNUSED(gpio);
+    UNUSED(mode);
+    UNUSED(pull);
+    UNUSED(speed);
+}
+
+void furi_hal_gpio_init_ex(
+    const GpioPin* gpio,
+    const GpioMode mode,
+    const GpioPull pull,
+    const GpioSpeed speed,
+    const GpioAltFn alt_fn) {
+    UNUSED(gpio);
+    UNUSED(mode);
+    UNUSED(pull);
+    UNUSED(speed);
+    UNUSED(alt_fn);
+}
+
+void furi_hal_gpio_add_int_callback(const GpioPin* gpio, GpioExtiCallback cb, void* ctx) {
+    uint8_t line = gpio_line(gpio);
+    FURI_CRITICAL_ENTER();
+    gpio_interrupt[line].callback = cb;
+    gpio_interrupt[line].context = ctx;
+    FURI_CRITICAL_EXIT();
+}
+
+void furi_hal_gpio_enable_int_callback(const GpioPin* gpio) {
+    UNUSED(gpio);
+}
+
+void furi_hal_gpio_disable_int_callback(const GpioPin* gpio) {
+    UNUSED(gpio);
+}
+
+void furi_hal_gpio_remove_int_callback(const GpioPin* gpio) {
+    uint8_t line = gpio_line(gpio);
+    FURI_CRITICAL_ENTER();
+    gpio_interrupt[line].callback = NULL;
+    gpio_interrupt[line].context = NULL;
+    FURI_CRITICAL_EXIT();
+}
+
+void wasm_gpio_fire_interrupt(const GpioPin* gpio) {
+    uint8_t line = gpio_line(gpio);
+    GpioExtiCallback callback = gpio_interrupt[line].callback;
+    if(callback) callback(gpio_interrupt[line].context);
+}
+
+/******************* rtc *******************/
+
+static uint32_t rtc_registers[FuriHalRtcRegisterMAX];
+static uint8_t rtc_log_level = 0; /* FuriLogLevelDefault */
+static FuriHalRtcLogDevice rtc_log_device = FuriHalRtcLogDeviceUsart;
+static FuriHalRtcLogBaudRate rtc_log_baud = FuriHalRtcLogBaudRate230400;
+static uint32_t rtc_flags = 0;
+static FuriHalRtcBootMode rtc_boot_mode = FuriHalRtcBootModeNormal;
+static FuriHalRtcHeapTrackMode rtc_heap_track = FuriHalRtcHeapTrackModeNone;
+static FuriHalRtcLocaleUnits rtc_units = FuriHalRtcLocaleUnitsMetric;
+static FuriHalRtcLocaleTimeFormat rtc_time_format = FuriHalRtcLocaleTimeFormat24h;
+static FuriHalRtcLocaleDateFormat rtc_date_format = FuriHalRtcLocaleDateFormatYMD;
+static int64_t rtc_offset_seconds = 0;
+static DateTime rtc_alarm;
+static bool rtc_alarm_enabled = false;
+static FuriHalRtcAlarmCallback rtc_alarm_callback = NULL;
+static void* rtc_alarm_context = NULL;
+
+void furi_hal_rtc_init_early(void) {
+    furi_hal_resources_init_early();
+}
+
+void furi_hal_rtc_deinit_early(void) {
+}
+
+void furi_hal_rtc_init(void) {
+}
+
+void furi_hal_rtc_prepare_for_shutdown(void) {
+}
+
+void furi_hal_rtc_sync_shadow(void) {
+}
+
+void furi_hal_rtc_reset_registers(void) {
+    memset(rtc_registers, 0, sizeof(rtc_registers));
+}
+
+uint32_t furi_hal_rtc_get_register(FuriHalRtcRegister reg) {
+    return reg < FuriHalRtcRegisterMAX ? rtc_registers[reg] : 0;
+}
+
+void furi_hal_rtc_set_register(FuriHalRtcRegister reg, uint32_t value) {
+    if(reg < FuriHalRtcRegisterMAX) rtc_registers[reg] = value;
+}
+
+void furi_hal_rtc_set_log_level(uint8_t level) {
+    rtc_log_level = level;
+    furi_log_set_level(level);
+}
+
+uint8_t furi_hal_rtc_get_log_level(void) {
+    return rtc_log_level;
+}
+
+void furi_hal_rtc_set_log_device(FuriHalRtcLogDevice device) {
+    rtc_log_device = device;
+}
+
+FuriHalRtcLogDevice furi_hal_rtc_get_log_device(void) {
+    return rtc_log_device;
+}
+
+void furi_hal_rtc_set_log_baud_rate(FuriHalRtcLogBaudRate baud_rate) {
+    rtc_log_baud = baud_rate;
+}
+
+FuriHalRtcLogBaudRate furi_hal_rtc_get_log_baud_rate(void) {
+    return rtc_log_baud;
+}
+
+void furi_hal_rtc_set_flag(FuriHalRtcFlag flag) {
+    rtc_flags |= flag;
+}
+
+void furi_hal_rtc_reset_flag(FuriHalRtcFlag flag) {
+    rtc_flags &= ~flag;
+}
+
+bool furi_hal_rtc_is_flag_set(FuriHalRtcFlag flag) {
+    return (rtc_flags & flag) != 0;
+}
+
+void furi_hal_rtc_set_boot_mode(FuriHalRtcBootMode mode) {
+    rtc_boot_mode = mode;
+}
+
+FuriHalRtcBootMode furi_hal_rtc_get_boot_mode(void) {
+    return rtc_boot_mode;
+}
+
+void furi_hal_rtc_set_heap_track_mode(FuriHalRtcHeapTrackMode mode) {
+    rtc_heap_track = mode;
+}
+
+FuriHalRtcHeapTrackMode furi_hal_rtc_get_heap_track_mode(void) {
+    return rtc_heap_track;
+}
+
+void furi_hal_rtc_set_locale_units(FuriHalRtcLocaleUnits value) {
+    rtc_units = value;
+}
+
+FuriHalRtcLocaleUnits furi_hal_rtc_get_locale_units(void) {
+    return rtc_units;
+}
+
+void furi_hal_rtc_set_locale_timeformat(FuriHalRtcLocaleTimeFormat value) {
+    rtc_time_format = value;
+}
+
+FuriHalRtcLocaleTimeFormat furi_hal_rtc_get_locale_timeformat(void) {
+    return rtc_time_format;
+}
+
+void furi_hal_rtc_set_locale_dateformat(FuriHalRtcLocaleDateFormat value) {
+    rtc_date_format = value;
+}
+
+FuriHalRtcLocaleDateFormat furi_hal_rtc_get_locale_dateformat(void) {
+    return rtc_date_format;
+}
+
+static int64_t rtc_local_now(void) {
+    time_t now = time(NULL);
+    struct tm local;
+    localtime_r(&now, &local);
+    /* the device keeps local wall time in the rtc, treat it as if it were utc */
+    return (int64_t)now + (int64_t)local.tm_gmtoff + rtc_offset_seconds;
+}
+
+void furi_hal_rtc_get_datetime(DateTime* datetime) {
+    datetime_timestamp_to_datetime((uint32_t)rtc_local_now(), datetime);
+}
+
+void furi_hal_rtc_set_datetime(DateTime* datetime) {
+    int64_t wanted = datetime_datetime_to_timestamp(datetime);
+    int64_t current = rtc_local_now() - rtc_offset_seconds;
+    rtc_offset_seconds = wanted - current;
+}
+
+void furi_hal_rtc_set_alarm(const DateTime* datetime, bool enabled) {
+    if(datetime) rtc_alarm = *datetime;
+    rtc_alarm_enabled = enabled;
+}
+
+bool furi_hal_rtc_get_alarm(DateTime* datetime) {
+    if(datetime) *datetime = rtc_alarm;
+    return rtc_alarm_enabled;
+}
+
+void furi_hal_rtc_set_alarm_callback(FuriHalRtcAlarmCallback callback, void* context) {
+    rtc_alarm_callback = callback;
+    rtc_alarm_context = context;
+}
+
+void furi_hal_rtc_set_fault_data(uint32_t value) {
+    rtc_registers[FuriHalRtcRegisterFaultData] = value;
+}
+
+uint32_t furi_hal_rtc_get_fault_data(void) {
+    return rtc_registers[FuriHalRtcRegisterFaultData];
+}
+
+void furi_hal_rtc_set_pin_fails(uint32_t value) {
+    rtc_registers[FuriHalRtcRegisterPinFails] = value;
+}
+
+uint32_t furi_hal_rtc_get_pin_fails(void) {
+    return rtc_registers[FuriHalRtcRegisterPinFails];
+}
+
+void furi_hal_rtc_set_pin_value(uint32_t value) {
+    rtc_registers[FuriHalRtcRegisterPinValue] = value;
+}
+
+uint32_t furi_hal_rtc_get_pin_value(void) {
+    return rtc_registers[FuriHalRtcRegisterPinValue];
+}
+
+uint32_t furi_hal_rtc_get_timestamp(void) {
+    return (uint32_t)rtc_local_now();
+}
+
+/* the device's rtc raises the alarm interrupt on a matching hour and minute */
+void wasm_rtc_alarm_poll(void) {
+    static int32_t fired_minute = -1;
+    if(!rtc_alarm_enabled || !rtc_alarm_callback) return;
+    DateTime now;
+    furi_hal_rtc_get_datetime(&now);
+    int32_t minute_key = now.hour * 60 + now.minute;
+    if(now.hour == rtc_alarm.hour && now.minute == rtc_alarm.minute) {
+        if(fired_minute != minute_key) {
+            fired_minute = minute_key;
+            extern void wasm_port_isr_enter(void);
+            extern void wasm_port_isr_exit(void);
+            wasm_port_isr_enter();
+            rtc_alarm_callback(rtc_alarm_context);
+            wasm_port_isr_exit();
+        }
+    } else if(fired_minute == minute_key) {
+        fired_minute = -1;
+    }
+}

@@ -1,0 +1,7 @@
+build/
+toolchain/
+vendor/
+.venv/
+node_modules/
+dist/
+.DS_Store
