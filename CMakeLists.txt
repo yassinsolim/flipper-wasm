@@ -164,7 +164,7 @@ target_compile_options(flipper PRIVATE
 set(EXPORTS
     _flipper_boot _flipper_step _flipper_input _flipper_frame _flipper_hw_state
     _flipper_set_battery _flipper_set_name _flipper_thread_count _flipper_switch_count
-    _flipper_tick _flipper_set_awake _flipper_wake
+    _flipper_tick _flipper_set_awake _flipper_wake _flipper_speaker_log _flipper_heap_used
     _flipper_rtc_seq _flipper_rtc_size _flipper_rtc_save _flipper_rtc_restore _malloc _free)
 string(REPLACE ";" "," EXPORTS_CSV "${EXPORTS}")
 

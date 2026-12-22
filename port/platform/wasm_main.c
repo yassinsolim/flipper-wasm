@@ -6,6 +6,7 @@
  *   flipper_input(key, down)  change a button pin and raise its interrupt
  *   flipper_frame()           pointer to the last 128x64 frame (u8g2 tile layout)
  *   flipper_hw_state()        pointer to led, backlight, vibro and speaker state
+ *   flipper_speaker_log()     pointer to the timestamped speaker events
  *
  * javascript owns the clock, so pausing is simply not calling flipper_step.
  * gpl-3.0-or-later.
@@ -196,6 +197,10 @@ EMSCRIPTEN_KEEPALIVE WasmHwState* flipper_hw_state(void) {
     return &wasm_hw_state;
 }
 
+EMSCRIPTEN_KEEPALIVE WasmSpeakerLog* flipper_speaker_log(void) {
+    return &wasm_speaker_log;
+}
+
 EMSCRIPTEN_KEEPALIVE void flipper_set_battery(uint32_t percent, uint32_t usb_connected) {
     wasm_hw_state.battery_pct = (uint8_t)MIN(percent, 100u);
     wasm_hw_state.usb_connected = usb_connected ? 1 : 0;
@@ -211,4 +216,9 @@ EMSCRIPTEN_KEEPALIVE uint32_t flipper_switch_count(void) {
 
 EMSCRIPTEN_KEEPALIVE uint32_t flipper_tick(void) {
     return furi_get_tick();
+}
+
+/* bytes the firmware holds right now, to watch for leaks from javascript */
+EMSCRIPTEN_KEEPALIVE uint32_t flipper_heap_used(void) {
+    return (uint32_t)(memmgr_get_total_heap() - memmgr_get_free_heap());
 }
