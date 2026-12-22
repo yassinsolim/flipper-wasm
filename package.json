@@ -6,7 +6,10 @@
     "description": "The official Flipper Zero firmware compiled to WebAssembly (unofficial port)",
     "scripts": {
         "build": "sh tools/build.sh",
-        "smoke": "node tools/node_smoke.mjs build/wasm-release \"wait:2000,ok,down,ok\""
+        "smoke": "node tools/node_smoke.mjs build/wasm-release \"wait:2000,ok,down,ok\"",
+        "test": "node --test --test-concurrency=2 \"test/node/*.test.mjs\" \"test/browser/*.test.mjs\"",
+        "test:node": "node --test \"test/node/*.test.mjs\"",
+        "test:browser": "node --test --test-concurrency=2 \"test/browser/*.test.mjs\""
     },
     "devDependencies": {
         "playwright": "^1.58.2"

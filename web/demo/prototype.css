@@ -8,6 +8,8 @@
     --shell: #f3f1ec;
     --shell-edge: #d9d5cc;
     --bezel: #2a2b2e;
+    /* how wide the screen may be; the page script snaps it to whole screen pixels */
+    --lcd-width: 512px;
 }
 
 * {
@@ -17,6 +19,7 @@
 body {
     margin: 0;
     min-height: 100vh;
+    min-height: 100dvh;
     background: radial-gradient(circle at 30% 20%, #1d1e22, var(--bg) 60%);
     color: var(--text);
     font: 15px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -30,6 +33,7 @@ body {
     justify-content: center;
     padding: 24px;
     min-height: 100vh;
+    min-height: 100dvh;
 }
 
 .device-wrap {
@@ -48,7 +52,8 @@ body {
         inset 0 2px 0 rgba(255, 255, 255, 0.9);
     user-select: none;
     -webkit-user-select: none;
-    touch-action: none;
+    /* the page still scrolls when a finger starts on the shell; the buttons opt out below */
+    touch-action: manipulation;
 }
 
 .device.vibrating .shell {
@@ -70,10 +75,18 @@ body {
     box-shadow: inset 0 3px 8px rgba(0, 0, 0, 0.6);
 }
 
+.lcd {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--lcd-width);
+    aspect-ratio: 2 / 1;
+}
+
 .lcd canvas {
     display: block;
-    width: 512px;
-    height: 256px;
+    width: 100%;
+    height: 100%;
     image-rendering: pixelated;
     border-radius: 3px;
     box-shadow: 0 0 22px rgba(255, 138, 22, 0.25);
@@ -224,6 +237,7 @@ body {
 
 .actions {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
 }
 
@@ -239,6 +253,38 @@ button {
     border: 1px solid #3a3b41;
     border-radius: 8px;
     cursor: pointer;
+}
+
+.actions button:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.actions button[aria-pressed='true'] {
+    color: #111214;
+    background: var(--accent);
+    border-color: var(--accent);
+}
+
+/* keyboard focus must be easy to find on the light shell and on the dark page */
+button:focus-visible,
+a:focus-visible {
+    outline: 3px solid #4c9dff;
+    outline-offset: 2px;
+}
+
+.shell button:focus-visible {
+    outline-color: #0b57d0;
+}
+
+.note {
+    margin: 12px 0 0;
+    padding: 8px 10px;
+    font-size: 13px;
+    color: var(--text);
+    background: #3a2a14;
+    border: 1px solid #6b4a1c;
+    border-radius: 8px;
 }
 
 .keys {
@@ -269,8 +315,50 @@ kbd {
 }
 
 @media (max-width: 900px) {
-    .lcd canvas {
-        width: 384px;
-        height: 192px;
+    :root {
+        --lcd-width: 384px;
+    }
+}
+
+/* phones and narrow windows: the controls move under the screen */
+@media (max-width: 760px) {
+    :root {
+        --lcd-width: min(512px, calc(100vw - 96px));
+    }
+
+    .stage {
+        gap: 16px;
+        padding: 12px;
+    }
+
+    .shell {
+        flex-direction: column;
+        gap: 14px;
+        padding: 16px;
+        border-radius: 26px 26px 26px 44px;
+    }
+
+    .bezel {
+        padding: 12px;
+    }
+
+    .overlay {
+        border-radius: 26px;
+    }
+
+    .panel {
+        max-width: 100%;
+    }
+}
+
+/* no shaking for people who asked for less motion: the shell glows instead */
+@media (prefers-reduced-motion: reduce) {
+    .device.vibrating .shell {
+        animation: none;
+        box-shadow: 0 30px 60px rgba(0, 0, 0, 0.45), 0 0 0 4px var(--accent);
+    }
+
+    .led {
+        transition: none;
     }
 }

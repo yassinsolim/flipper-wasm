@@ -4,10 +4,18 @@
 // gpl-3.0-or-later (part of flipper-wasm).
 
 const STEP_INTERVAL_MS = 16;
+// the input service debounces a pin for 4 ticks: after a button change step
+// again this soon instead of a whole interval later, so the lcd answers faster
+const INPUT_SETTLE_MS = 5;
 const PERSIST_INTERVAL_MS = 2000;
 // what the firmware writes that is worth keeping: settings, dolphin state, app data
 const PERSIST_ROOTS = ['/sd/.int', '/sd/apps_data'];
 const MAX_CATCHUP_MS = 100;
+// a browser that never answers the indexeddb open must not keep the device from booting
+const STORE_LOAD_TIMEOUT_MS = 3000;
+// layout of port/target/wasm_hw_state.h
+const SPEAKER_LOG_SIZE = 64;
+const SPEAKER_EVENT_BYTES = 12;
 
 let mod = null;
 let running = false;
@@ -16,12 +24,14 @@ let lastTime = 0;
 let carry = 0;
 let lastFrameSeq = -1;
 let lastLightSeq = -1;
-let lastSpeakerSeq = -1;
+let speakerSeen = 0;
 let crashed = false;
 let busyMs = 0;
 let statsFrom = 0;
 let store = null;
+let storeBroken = false;
 let persistTimer = 0;
+let persistChain = Promise.resolve();
 const persisted = new Map();
 // the rtc backup registers live next to the sd files under a key that isn't a path
 const RTC_KEY = 'rtc:backup';
@@ -34,7 +44,12 @@ self.onmessage = (event) => {
             init(msg).catch((err) => post({ type: 'error', text: String(err && err.stack || err) }));
             break;
         case 'input':
-            if (mod && !crashed) mod._flipper_input(msg.key, msg.pressed ? 1 : 0);
+            if (!mod || crashed) break;
+            // bring virtual time up to this moment first, so a hold lasts as
+            // long for the firmware as it did for the finger
+            if (running && !advance()) break;
+            mod._flipper_input(msg.key, msg.pressed ? 1 : 0);
+            if (running) schedule(INPUT_SETTLE_MS);
             break;
         case 'pause':
             pause();
@@ -52,10 +67,12 @@ self.onmessage = (event) => {
             if (mod && !crashed) mod._flipper_wake();
             break;
         case 'flush':
-            persistNow();
+            // answered once the data is really in indexeddb, the page waits for
+            // this before it ends the worker
+            persistNow().then(() => post({ type: 'flushed', id: msg.id }));
             break;
         case 'reset-storage':
-            store.clear().then(() => post({ type: 'storage-cleared' }));
+            resetStorage().then(() => post({ type: 'storage-cleared', id: msg.id }));
             break;
     }
 };
@@ -64,19 +81,49 @@ function post(msg, transfer) {
     self.postMessage(msg, transfer || []);
 }
 
-async function init({ moduleUrl, wasmUrl, sdUrl, name, storageKey }) {
+async function fetchSd(sdUrl) {
+    const response = await fetch(sdUrl);
+    if (!response.ok) throw new Error(`sd image: http ${response.status}`);
+    // the sd image is a gzipped tar, unpacked here so any static host works
+    if (sdUrl.split('?')[0].endsWith('.tar')) return response.arrayBuffer();
+    if (typeof DecompressionStream !== 'function') {
+        throw new Error('this browser cannot unpack the sd image (DecompressionStream is missing)');
+    }
+    return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+}
+
+// what was saved earlier, or nothing when the browser has no usable indexeddb
+// (private windows, blocked site data): the device still runs, it just forgets.
+// forget: throw the saved files away first, for a boot like the very first one.
+async function loadSaved(forget) {
+    let timeout = 0;
+    try {
+        return await Promise.race([
+            forget ? store.clear().then(() => new Map()) : store.load(),
+            new Promise((resolve, reject) => {
+                timeout = setTimeout(() => reject(new Error('indexeddb did not answer')), STORE_LOAD_TIMEOUT_MS);
+            }),
+        ]);
+    } catch (err) {
+        storageFailed(err);
+        return new Map();
+    } finally {
+        clearTimeout(timeout);
+    }
+}
+
+function storageFailed(err) {
+    if (storeBroken) return;
+    storeBroken = true;
+    post({ type: 'storage', available: false, text: String(err && err.message || err) });
+}
+
+async function init({ moduleUrl, wasmUrl, sdUrl, name, storageKey, resetStorage: forget }) {
     store = new SdStore(storageKey || 'ofw');
     const [{ default: createFlipper }, sd, saved] = await Promise.all([
         import(moduleUrl),
-        fetch(sdUrl).then((r) => {
-            if (!r.ok) throw new Error(`sd image: ${r.status}`);
-            // the sd image is a gzipped tar, unpacked here so any static host works
-            if (!sdUrl.split('?')[0].endsWith('.tar')) {
-                return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
-            }
-            return r.arrayBuffer();
-        }),
-        store.load().catch(() => new Map()),
+        fetchSd(sdUrl),
+        loadSaved(forget),
     ]);
 
     mod = await createFlipper({
@@ -114,6 +161,8 @@ function resume() {
     running = true;
     lastTime = performance.now();
     carry = 0;
+    statsFrom = 0;
+    busyMs = 0;
     tick();
 }
 
@@ -123,38 +172,67 @@ function pause() {
     persistNow();
 }
 
-function tick() {
-    if (!running) return;
+function schedule(ms) {
+    clearTimeout(timer);
+    timer = setTimeout(tick, ms);
+}
+
+// run the firmware up to the present. false when it crashed.
+function advance() {
     const now = performance.now();
     // virtual time only moves while running, so a paused device just freezes
     carry += Math.min(now - lastTime, MAX_CATCHUP_MS);
     lastTime = now;
     const ms = Math.floor(carry);
+    if (ms <= 0) return true;
     carry -= ms;
 
-    if (ms > 0) {
-        try {
-            const t0 = performance.now();
-            mod._flipper_step(ms);
-            busyMs += performance.now() - t0;
-        } catch (err) {
-            running = false;
-            if (!crashed) post({ type: 'crash', text: String(err && err.message || err), where: 'runtime' });
-            crashed = true;
-            return;
-        }
-        publish();
+    try {
+        mod._flipper_step(ms);
+    } catch (err) {
+        stopped(err);
+        return false;
     }
+    busyMs += performance.now() - now;
+    // the firmware is now at wall time (now - carry)
+    publish(now - carry);
+    return true;
+}
+
+// the firmware threw (furi_crash, furi_halt after power off, or a trap)
+function stopped(err) {
+    running = false;
+    clearTimeout(timer);
+    if (!crashed) post({ type: 'crash', text: String(err && err.message || err), where: 'runtime' });
+    crashed = true;
+    // keep what it wrote before it stopped, then leave the files alone
+    clearInterval(persistTimer);
+    persistNow();
+}
+
+function tick() {
+    if (!running || !advance()) return;
+    const now = lastTime;
     // share of wall time spent running the firmware, every 2 s
-    if (now - statsFrom >= 2000) {
-        if (statsFrom) post({ type: 'stats', busy: busyMs / (now - statsFrom) });
+    if (!statsFrom) {
+        statsFrom = now;
+        busyMs = 0;
+    } else if (now - statsFrom >= 2000) {
+        post({
+            type: 'stats',
+            busy: busyMs / (now - statsFrom),
+            tick: mod._flipper_tick(),
+            heapUsed: mod._flipper_heap_used(),
+            threads: mod._flipper_thread_count(),
+        });
         statsFrom = now;
         busyMs = 0;
     }
-    timer = setTimeout(tick, STEP_INTERVAL_MS);
+    schedule(STEP_INTERVAL_MS);
 }
 
-function publish() {
+// stepEnd: the wall time (performance.now clock) the firmware has reached
+function publish(stepEnd) {
     const heap = mod.HEAPU8;
     const framePtr = mod._flipper_frame();
     const view = new DataView(heap.buffer);
@@ -185,14 +263,25 @@ function publish() {
             blinkPeriodMs: view.getUint16(hw + 14, true),
         });
     }
-    const speakerSeq = view.getUint32(hw + 16, true);
-    if (speakerSeq !== lastSpeakerSeq) {
-        lastSpeakerSeq = speakerSeq;
-        post({
-            type: 'speaker',
-            frequency: view.getFloat32(hw + 20, true),
-            volume: view.getFloat32(hw + 24, true),
-        });
+
+    // every speaker change of this step with the moment it happened, so short
+    // notes are not lost and note lengths do not depend on the step size
+    const log = mod._flipper_speaker_log();
+    const count = view.getUint32(log, true);
+    if (count !== speakerSeen) {
+        const tickNow = mod._flipper_tick();
+        const epoch = performance.timeOrigin + stepEnd;
+        for (let i = Math.max(speakerSeen, count - SPEAKER_LOG_SIZE); i < count; i++) {
+            const at = log + 4 + (i % SPEAKER_LOG_SIZE) * SPEAKER_EVENT_BYTES;
+            post({
+                type: 'speaker',
+                frequency: view.getFloat32(at + 4, true),
+                volume: view.getFloat32(at + 8, true),
+                // same clock as performance.timeOrigin + performance.now() on the page
+                time: epoch - (tickNow - view.getUint32(at, true)),
+            });
+        }
+        speakerSeen = count;
     }
 }
 
@@ -241,6 +330,7 @@ class SdStore {
             req.onupgradeneeded = () => req.result.createObjectStore('files');
             req.onsuccess = () => resolve((this.db = req.result));
             req.onerror = () => reject(req.error);
+            req.onblocked = () => reject(new Error('indexeddb is blocked by another tab'));
         });
     }
 
@@ -259,25 +349,27 @@ class SdStore {
         });
     }
 
-    async write(puts, deletes) {
+    // one transaction: a full disk aborts it as a whole and nothing is half written
+    async transact(work) {
         const db = await this.open();
         return new Promise((resolve, reject) => {
             const tx = db.transaction('files', 'readwrite');
-            const os = tx.objectStore('files');
-            for (const [path, data] of puts) os.put(data, path);
-            for (const path of deletes) os.delete(path);
-            tx.oncomplete = resolve;
+            work(tx.objectStore('files'));
+            tx.oncomplete = () => resolve();
             tx.onerror = () => reject(tx.error);
+            tx.onabort = () => reject(tx.error || new Error('indexeddb transaction aborted'));
         });
     }
 
-    async clear() {
-        const db = await this.open();
-        return new Promise((resolve) => {
-            const tx = db.transaction('files', 'readwrite');
-            tx.objectStore('files').clear();
-            tx.oncomplete = resolve;
+    write(puts, deletes) {
+        return this.transact((files) => {
+            for (const [path, data] of puts) files.put(data, path);
+            for (const path of deletes) files.delete(path);
         });
+    }
+
+    clear() {
+        return this.transact((files) => files.clear());
     }
 }
 
@@ -321,12 +413,19 @@ function restoreRtc(data) {
     rtcSeq = mod._flipper_rtc_seq();
 }
 
+// writes what changed since the last save. saves run one after the other and
+// the returned promise settles when this one is in indexeddb (or has failed).
 function persistNow() {
+    persistChain = persistChain.then(persistChanges);
+    return persistChain;
+}
+
+async function persistChanges() {
     if (!mod || !store) return;
     const puts = [];
+    const signatures = new Map();
     const seq = mod._flipper_rtc_seq();
     if (seq !== rtcSeq) {
-        rtcSeq = seq;
         const ptr = mod._flipper_rtc_save();
         puts.push([RTC_KEY, mod.HEAPU8.slice(ptr, ptr + mod._flipper_rtc_size())]);
     }
@@ -338,11 +437,36 @@ function persistNow() {
         const data = mod.FS.readFile(path);
         const sig = signature(data);
         if (persisted.get(path) !== sig) {
-            persisted.set(path, sig);
+            signatures.set(path, sig);
             puts.push([path, data.slice()]);
         }
     }
     const deletes = [...persisted.keys()].filter((path) => !seen.has(path));
+    if (!puts.length && !deletes.length) return;
+
+    try {
+        await store.write(puts, deletes);
+    } catch (err) {
+        // nothing is marked as saved, so the next round tries the same files again
+        storageFailed(err);
+        return;
+    }
+    rtcSeq = seq;
+    for (const [path, sig] of signatures) persisted.set(path, sig);
     for (const path of deletes) persisted.delete(path);
-    if (puts.length || deletes.length) store.write(puts, deletes).catch(() => {});
+    if (storeBroken) {
+        storeBroken = false;
+        post({ type: 'storage', available: true });
+    }
+}
+
+// forget everything that was saved. this instance stops saving, otherwise its
+// next round would put the files straight back: the page reboots the device.
+function resetStorage() {
+    clearInterval(persistTimer);
+    const target = store;
+    store = null;
+    persisted.clear();
+    persistChain = persistChain.then(() => target && target.clear()).catch((err) => storageFailed(err));
+    return persistChain;
 }
