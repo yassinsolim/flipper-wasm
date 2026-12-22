@@ -1,0 +1,2 @@
+# shell scripts and the firmware patch break with crlf line endings (git for windows defaults to core.autocrlf=true)
+* text=auto eol=lf
