@@ -20,4 +20,10 @@ const WasmFap* wasm_fap_get(size_t index);
 int32_t wasm_bt_settings_app(void* p);
 int32_t wasm_expansion_settings_app(void* p);
 
+int32_t wasm_subghz_app(void* p);
+int32_t wasm_infrared_app(void* p);
+int32_t wasm_badusb_app(void* p);
+int32_t wasm_nfc_app(void* p);
+int32_t wasm_gpio_app(void* p);
+
 void wasm_apps_register_records(void);
