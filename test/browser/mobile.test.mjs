@@ -6,28 +6,30 @@ import { events, record, screen, useBrowser } from '../helpers/browser.mjs';
 const browser = useBrowser();
 const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true };
 
-test('on a phone everything fits the width and the buttons are finger sized', async () => {
-    const { page, context } = await browser.open(PHONE);
-    const layout = await page.evaluate(() => ({
-        pageWidth: document.documentElement.scrollWidth,
-        viewport: window.innerWidth,
-        buttons: [...document.querySelectorAll('[data-button], .actions button:not([hidden])')].map((el) => {
-            const box = el.getBoundingClientRect();
-            return { name: el.dataset.button || el.id, left: box.left, right: box.right, width: box.width, height: box.height };
-        }),
-        lcd: document.querySelector('#lcd-slot canvas').getBoundingClientRect().toJSON(),
-    }));
-    assert.ok(layout.pageWidth <= layout.viewport, `the page is ${layout.pageWidth} px wide on a ${layout.viewport} px screen`);
-    assert.ok(layout.lcd.left >= 0 && layout.lcd.right <= layout.viewport, 'the lcd is cut off');
-    assert.ok(layout.lcd.width >= 256, `the lcd is only ${layout.lcd.width} px wide`);
-    for (const button of layout.buttons) {
-        assert.ok(button.left >= 0 && button.right <= layout.viewport, `${button.name} is off screen`);
-        if (button.name in { up: 1, down: 1, left: 1, right: 1, ok: 1, back: 1 }) {
-            assert.ok(button.width >= 44 && button.height >= 44, `${button.name} is ${button.width}x${button.height} px`);
+for (const width of [390, 360]) {
+    test(`on a ${width} px wide phone everything fits the width and the buttons are finger sized`, async () => {
+        const { page, context } = await browser.open({ ...PHONE, viewport: { width, height: 780 } });
+        const layout = await page.evaluate(() => ({
+            pageWidth: document.documentElement.scrollWidth,
+            viewport: window.innerWidth,
+            buttons: [...document.querySelectorAll('[data-button], .actions button:not([hidden])')].map((el) => {
+                const box = el.getBoundingClientRect();
+                return { name: el.dataset.button || el.id, left: box.left, right: box.right, width: box.width, height: box.height };
+            }),
+            lcd: document.querySelector('#lcd-slot canvas').getBoundingClientRect().toJSON(),
+        }));
+        assert.ok(layout.pageWidth <= layout.viewport, `the page is ${layout.pageWidth} px wide on a ${layout.viewport} px screen`);
+        assert.ok(layout.lcd.left >= 0 && layout.lcd.right <= layout.viewport, 'the lcd is cut off');
+        assert.ok(layout.lcd.width >= 256, `the lcd is only ${layout.lcd.width} px wide`);
+        for (const button of layout.buttons) {
+            assert.ok(button.left >= 0 && button.right <= layout.viewport, `${button.name} is off screen`);
+            if (button.name in { up: 1, down: 1, left: 1, right: 1, ok: 1, back: 1 }) {
+                assert.ok(button.width >= 44 && button.height >= 44, `${button.name} is ${button.width}x${button.height} px`);
+            }
         }
-    }
-    await context.close();
-});
+        await context.close();
+    });
+}
 
 for (const [name, options] of [
     ['a phone at 3x', PHONE],
