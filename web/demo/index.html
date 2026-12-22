@@ -9,37 +9,46 @@
     <body>
         <main class="stage">
             <section class="device-wrap">
-                <div class="device" id="device" aria-label="Flipper Zero emulator">
+                <div class="device" id="device" role="group" aria-label="Flipper Zero emulator">
                     <div class="shell">
                         <div class="bezel">
-                            <div class="lcd" id="lcd-slot"></div>
-                            <div class="led" id="led" title="status led"></div>
+                            <div class="lcd" id="lcd-slot" role="img" aria-label="Flipper Zero screen"></div>
+                            <div class="led" id="led" aria-hidden="true"></div>
                         </div>
                         <div class="controls">
                             <div class="dpad">
-                                <button class="dir up" data-button="up" aria-label="Up"><span>&#9650;</span></button>
-                                <button class="dir right" data-button="right" aria-label="Right"><span>&#9654;</span></button>
-                                <button class="dir down" data-button="down" aria-label="Down"><span>&#9660;</span></button>
-                                <button class="dir left" data-button="left" aria-label="Left"><span>&#9664;</span></button>
-                                <button class="ok" data-button="ok" aria-label="OK"></button>
+                                <button type="button" class="dir up" data-button="up" aria-label="Up"><span aria-hidden="true">&#9650;</span></button>
+                                <button type="button" class="dir right" data-button="right" aria-label="Right"><span aria-hidden="true">&#9654;</span></button>
+                                <button type="button" class="dir down" data-button="down" aria-label="Down"><span aria-hidden="true">&#9660;</span></button>
+                                <button type="button" class="dir left" data-button="left" aria-label="Left"><span aria-hidden="true">&#9664;</span></button>
+                                <button type="button" class="ok" data-button="ok" aria-label="OK"></button>
                             </div>
-                            <button class="back" data-button="back" aria-label="Back"><span>&#8617;</span></button>
+                            <button type="button" class="back" data-button="back" aria-label="Back"><span aria-hidden="true">&#8617;</span></button>
                         </div>
                     </div>
                 </div>
-                <div class="overlay" id="overlay" hidden>
+                <div class="overlay" id="overlay" role="alertdialog" aria-labelledby="overlay-text" hidden>
                     <p id="overlay-text"></p>
-                    <button id="reboot">Reboot</button>
+                    <div class="actions">
+                        <button type="button" id="reboot">Reboot</button>
+                        <button type="button" id="reset">Reset saved data</button>
+                    </div>
                 </div>
             </section>
 
             <aside class="panel">
                 <h1>Official firmware 1.4.3, compiled to WebAssembly</h1>
-                <p class="status"><span id="state">loading</span> <span id="stats"></span></p>
+                <p class="status"><span id="state" role="status">loading</span> <span id="stats"></span></p>
                 <div class="actions">
-                    <button id="pause">Pause</button>
-                    <button id="reboot-now">Reboot</button>
+                    <button type="button" id="pause">Pause</button>
+                    <button type="button" id="reboot-now">Reboot</button>
+                    <button type="button" id="mute" aria-pressed="false" hidden>Mute</button>
+                    <button type="button" id="reset-now">Reset saved data</button>
                 </div>
+                <p class="note" id="storage-note" role="status" hidden>
+                    This browser is not letting the page save data, so settings and progress are lost when it closes.
+                </p>
+                <noscript><p class="note">The firmware runs as WebAssembly: this page needs JavaScript.</p></noscript>
                 <h2>Controls</h2>
                 <ul class="keys">
                     <li><kbd>&larr;</kbd><kbd>&uarr;</kbd><kbd>&darr;</kbd><kbd>&rarr;</kbd> d-pad, hold to scroll</li>
