@@ -132,6 +132,8 @@ const GpioPinRecord* furi_hal_resources_pin_by_number(uint8_t number) {
 
 volatile uint16_t wasm_gpio_level[WasmGpioPortCount];
 static volatile GpioInterrupt gpio_interrupt[GPIO_NUMBER];
+/* pins whose interrupt is let through, like the exti mask register */
+static volatile uint16_t gpio_interrupt_mask = 0;
 
 static uint8_t gpio_line(const GpioPin* gpio) {
     return (uint8_t)__builtin_ctz(gpio->pin);
@@ -171,20 +173,26 @@ void furi_hal_gpio_add_int_callback(const GpioPin* gpio, GpioExtiCallback cb, vo
     FURI_CRITICAL_ENTER();
     gpio_interrupt[line].callback = cb;
     gpio_interrupt[line].context = ctx;
+    gpio_interrupt_mask |= gpio->pin;
     FURI_CRITICAL_EXIT();
 }
 
 void furi_hal_gpio_enable_int_callback(const GpioPin* gpio) {
-    UNUSED(gpio);
+    FURI_CRITICAL_ENTER();
+    gpio_interrupt_mask |= gpio->pin;
+    FURI_CRITICAL_EXIT();
 }
 
 void furi_hal_gpio_disable_int_callback(const GpioPin* gpio) {
-    UNUSED(gpio);
+    FURI_CRITICAL_ENTER();
+    gpio_interrupt_mask &= ~gpio->pin;
+    FURI_CRITICAL_EXIT();
 }
 
 void furi_hal_gpio_remove_int_callback(const GpioPin* gpio) {
     uint8_t line = gpio_line(gpio);
     FURI_CRITICAL_ENTER();
+    gpio_interrupt_mask &= ~gpio->pin;
     gpio_interrupt[line].callback = NULL;
     gpio_interrupt[line].context = NULL;
     FURI_CRITICAL_EXIT();
@@ -193,13 +201,15 @@ void furi_hal_gpio_remove_int_callback(const GpioPin* gpio) {
 void wasm_gpio_fire_interrupt(const GpioPin* gpio) {
     uint8_t line = gpio_line(gpio);
     GpioExtiCallback callback = gpio_interrupt[line].callback;
-    if(callback) callback(gpio_interrupt[line].context);
+    if(callback && (gpio_interrupt_mask & gpio->pin)) callback(gpio_interrupt[line].context);
 }
 
 /******************* rtc *******************/
 
+#define RTC_DATE_FORMAT_DEFAULT FuriHalRtcLocaleDateFormatYMD
+
 static uint32_t rtc_registers[FuriHalRtcRegisterMAX];
-/* bumps when a register worth keeping across reloads changes */
+/* bumps when something worth keeping across reloads changes */
 static uint32_t rtc_backup_seq = 0;
 static uint8_t rtc_log_level = 0; /* FuriLogLevelDefault */
 static FuriHalRtcLogDevice rtc_log_device = FuriHalRtcLogDeviceUsart;
@@ -209,10 +219,11 @@ static FuriHalRtcBootMode rtc_boot_mode = FuriHalRtcBootModeNormal;
 static FuriHalRtcHeapTrackMode rtc_heap_track = FuriHalRtcHeapTrackModeNone;
 static FuriHalRtcLocaleUnits rtc_units = FuriHalRtcLocaleUnitsMetric;
 static FuriHalRtcLocaleTimeFormat rtc_time_format = FuriHalRtcLocaleTimeFormat24h;
-static FuriHalRtcLocaleDateFormat rtc_date_format = FuriHalRtcLocaleDateFormatYMD;
+static FuriHalRtcLocaleDateFormat rtc_date_format = RTC_DATE_FORMAT_DEFAULT;
 static int64_t rtc_offset_seconds = 0;
-static DateTime rtc_alarm;
+static DateTime rtc_alarm; /* only the time of day, like alarm a of the device */
 static bool rtc_alarm_enabled = false;
+static int64_t rtc_alarm_checked = 0; /* clock time up to which the alarm was handled */
 static FuriHalRtcAlarmCallback rtc_alarm_callback = NULL;
 static void* rtc_alarm_context = NULL;
 
@@ -233,8 +244,20 @@ void furi_hal_rtc_prepare_for_shutdown(void) {
 void furi_hal_rtc_sync_shadow(void) {
 }
 
+/* the settings below live in the system register on the device. the clock and its
+ * alarm are not backup registers, a factory reset keeps them there too */
 void furi_hal_rtc_reset_registers(void) {
     memset(rtc_registers, 0, sizeof(rtc_registers));
+    rtc_log_level = 0;
+    rtc_log_device = FuriHalRtcLogDeviceUsart;
+    rtc_log_baud = FuriHalRtcLogBaudRate230400;
+    rtc_flags = 0;
+    rtc_boot_mode = FuriHalRtcBootModeNormal;
+    rtc_heap_track = FuriHalRtcHeapTrackModeNone;
+    rtc_units = FuriHalRtcLocaleUnitsMetric;
+    rtc_time_format = FuriHalRtcLocaleTimeFormat24h;
+    rtc_date_format = RTC_DATE_FORMAT_DEFAULT;
+    rtc_backup_seq++;
 }
 
 uint32_t furi_hal_rtc_get_register(FuriHalRtcRegister reg) {
@@ -348,11 +371,20 @@ void furi_hal_rtc_set_datetime(DateTime* datetime) {
     int64_t wanted = datetime_datetime_to_timestamp(datetime);
     int64_t current = rtc_local_now() - rtc_offset_seconds;
     rtc_offset_seconds = wanted - current;
+    rtc_alarm_checked = wanted;
 }
 
 void furi_hal_rtc_set_alarm(const DateTime* datetime, bool enabled) {
-    if(datetime) rtc_alarm = *datetime;
+    if(datetime) {
+        rtc_alarm = (DateTime){
+            .hour = datetime->hour,
+            .minute = datetime->minute,
+            .second = datetime->second,
+        };
+    }
     rtc_alarm_enabled = enabled;
+    rtc_alarm_checked = rtc_local_now();
+    rtc_backup_seq++;
 }
 
 bool furi_hal_rtc_get_alarm(DateTime* datetime) {
@@ -363,6 +395,7 @@ bool furi_hal_rtc_get_alarm(DateTime* datetime) {
 void furi_hal_rtc_set_alarm_callback(FuriHalRtcAlarmCallback callback, void* context) {
     rtc_alarm_callback = callback;
     rtc_alarm_context = context;
+    rtc_alarm_checked = rtc_local_now();
 }
 
 void furi_hal_rtc_set_fault_data(uint32_t value) {
@@ -393,38 +426,46 @@ uint32_t furi_hal_rtc_get_timestamp(void) {
     return (uint32_t)rtc_local_now();
 }
 
-/* the device's rtc raises the alarm interrupt on a matching hour and minute */
+/* the device's rtc raises the alarm interrupt every day when the clock reaches the
+ * alarm's hour, minute and second. this is polled, so look at the time that went by
+ * since the last poll. an alarm missed by more than this (a paused tab) is skipped */
+#define RTC_ALARM_LATE_SECONDS 60
+#define SECONDS_PER_DAY        (24 * 60 * 60)
+
 void wasm_rtc_alarm_poll(void) {
-    static int32_t fired_minute = -1;
+    int64_t now = rtc_local_now();
+    int64_t checked = rtc_alarm_checked;
+    rtc_alarm_checked = now;
     if(!rtc_alarm_enabled || !rtc_alarm_callback) return;
-    DateTime now;
-    furi_hal_rtc_get_datetime(&now);
-    int32_t minute_key = now.hour * 60 + now.minute;
-    if(now.hour == rtc_alarm.hour && now.minute == rtc_alarm.minute) {
-        if(fired_minute != minute_key) {
-            fired_minute = minute_key;
-            extern void wasm_port_isr_enter(void);
-            extern void wasm_port_isr_exit(void);
-            wasm_port_isr_enter();
-            rtc_alarm_callback(rtc_alarm_context);
-            wasm_port_isr_exit();
-        }
-    } else if(fired_minute == minute_key) {
-        fired_minute = -1;
-    }
+
+    int32_t alarm = (rtc_alarm.hour * 60 + rtc_alarm.minute) * 60 + rtc_alarm.second;
+    int32_t late = ((int32_t)(now % SECONDS_PER_DAY) - alarm + SECONDS_PER_DAY) % SECONDS_PER_DAY;
+    if(late >= RTC_ALARM_LATE_SECONDS || now - late <= checked) return;
+
+    extern void wasm_port_isr_enter(void);
+    extern void wasm_port_isr_exit(void);
+    wasm_port_isr_enter();
+    rtc_alarm_callback(rtc_alarm_context);
+    wasm_port_isr_exit();
 }
 
 /******************* backup registers across reloads *******************/
 
 /* a reload is like the device's reset: settings kept in backup registers survive
- * (hand orientation, log level, locale, heap tracking, the clock's offset), while
- * one-shot and security state starts clear (boot mode, fault data, update index,
- * the lock flag, pin value and pin fails, so a pin is forgotten on reload) */
+ * (hand orientation, log level, locale, heap tracking, the clock's offset and its
+ * alarm, a factory reset that waits for the next boot), while one-shot and security
+ * state starts clear (boot mode, fault data, update index, the lock flag, pin value
+ * and pin fails, so a pin is forgotten on reload) */
 #define WASM_RTC_BACKUP_MAGIC   0x52544342u
 #define WASM_RTC_BACKUP_VERSION 1u
 #define WASM_RTC_KEPT_FLAGS                                                         \
     (FuriHalRtcFlagDebug | FuriHalRtcFlagHandOrient | FuriHalRtcFlagLegacySleep | \
-     FuriHalRtcFlagStealthMode | FuriHalRtcFlagDetailedFilename)
+     FuriHalRtcFlagStealthMode | FuriHalRtcFlagDetailedFilename |                 \
+     FuriHalRtcFlagStorageFormatInternal)
+
+/* values of alarm_state. backups from before the alarm was kept have a 0 there */
+#define WASM_RTC_ALARM_OFF 1u
+#define WASM_RTC_ALARM_ON  2u
 
 typedef struct {
     uint32_t magic;
@@ -437,9 +478,16 @@ typedef struct {
     uint8_t units;
     uint8_t time_format;
     uint8_t date_format;
+    uint8_t alarm_state;
+    uint8_t alarm_hour;
+    uint8_t alarm_minute;
+    uint8_t alarm_second;
     uint8_t reserved;
     int64_t offset_seconds;
 } WasmRtcBackup;
+
+/* the page drops a saved backup of any other size */
+_Static_assert(sizeof(WasmRtcBackup) == 32, "WasmRtcBackup size");
 
 static WasmRtcBackup rtc_backup;
 
@@ -463,6 +511,10 @@ EMSCRIPTEN_KEEPALIVE const WasmRtcBackup* flipper_rtc_save(void) {
         .units = (uint8_t)rtc_units,
         .time_format = (uint8_t)rtc_time_format,
         .date_format = (uint8_t)rtc_date_format,
+        .alarm_state = rtc_alarm_enabled ? WASM_RTC_ALARM_ON : WASM_RTC_ALARM_OFF,
+        .alarm_hour = rtc_alarm.hour,
+        .alarm_minute = rtc_alarm.minute,
+        .alarm_second = rtc_alarm.second,
         .offset_seconds = rtc_offset_seconds,
     };
     return &rtc_backup;
@@ -485,5 +537,13 @@ EMSCRIPTEN_KEEPALIVE bool flipper_rtc_restore(const uint8_t* data, uint32_t size
     rtc_time_format = (FuriHalRtcLocaleTimeFormat)backup.time_format;
     rtc_date_format = (FuriHalRtcLocaleDateFormat)backup.date_format;
     rtc_offset_seconds = backup.offset_seconds;
+    if(backup.alarm_state != 0) {
+        rtc_alarm = (DateTime){
+            .hour = backup.alarm_hour,
+            .minute = backup.alarm_minute,
+            .second = backup.alarm_second,
+        };
+        rtc_alarm_enabled = backup.alarm_state == WASM_RTC_ALARM_ON;
+    }
     return true;
 }

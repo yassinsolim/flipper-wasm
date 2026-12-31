@@ -206,8 +206,10 @@ void vPortEndScheduler(void) {
     port_started = pdFALSE;
 }
 
+/* microseconds, wraps every 71 minutes like any 32 bit counter. converting a larger
+ * double straight to uint32_t is undefined and sticks at the maximum in webassembly */
 uint32_t ulPortGetRunTime(void) {
-    return (uint32_t)(emscripten_get_now() * 1000.0);
+    return (uint32_t)(uint64_t)(emscripten_get_now() * 1000.0);
 }
 
 /* all tasks are blocked: give the cpu back to the browser */
