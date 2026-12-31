@@ -11,21 +11,27 @@ if [ ! -d vendor/ofw ]; then
     (cd vendor/ofw && git apply ../../patches/ofw-$TAG-wasm.patch)
 fi
 
+# the venv keeps its interpreter in bin/ on unix and Scripts/ on windows (git bash)
 if [ ! -d .venv ]; then
     python3 -m venv .venv
-    .venv/bin/pip install -q pillow heatshrink2 ansi colorlog
+    NEW_VENV=1
+fi
+PY="$PWD/.venv/bin/python"
+[ -x "$PY" ] || PY="$PWD/.venv/Scripts/python.exe"
+if [ "${NEW_VENV:-}" = 1 ]; then
+    "$PY" -m pip install -q pillow heatshrink2 ansi colorlog
 fi
 
 OUT=build/assets
 mkdir -p "$OUT/compiled" "$OUT/dolphin_ext"
 (
     cd vendor/ofw
-    ../../.venv/bin/python scripts/assets.py icons assets/icons "../../$OUT/compiled" --filename assets_icons
-    ../../.venv/bin/python scripts/assets.py dolphin -s dolphin_internal assets/dolphin/internal "../../$OUT/compiled"
-    ../../.venv/bin/python scripts/assets.py dolphin -s dolphin_blocking assets/dolphin/blocking "../../$OUT/compiled"
-    ../../.venv/bin/python scripts/assets.py dolphin assets/dolphin/external "../../$OUT/dolphin_ext/dolphin"
+    "$PY" scripts/assets.py icons assets/icons "../../$OUT/compiled" --filename assets_icons
+    "$PY" scripts/assets.py dolphin -s dolphin_internal assets/dolphin/internal "../../$OUT/compiled"
+    "$PY" scripts/assets.py dolphin -s dolphin_blocking assets/dolphin/blocking "../../$OUT/compiled"
+    "$PY" scripts/assets.py dolphin assets/dolphin/external "../../$OUT/dolphin_ext/dolphin"
 )
-.venv/bin/python tools/gen_fap_icons.py vendor/ofw build/generated
+"$PY" tools/gen_fap_icons.py vendor/ofw build/generated
 
 COMMIT=$(cd vendor/ofw && git rev-parse --short HEAD)
 cat > build/generated/version.inc.h <<EOF

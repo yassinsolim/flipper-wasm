@@ -28,6 +28,8 @@ WasmHwState wasm_hw_state = {
     .usb_connected = 0,
 };
 
+WasmSpeakerLog wasm_speaker_log;
+
 /******************* core init *******************/
 
 void furi_hal_init_early(void) {
@@ -384,21 +386,31 @@ bool furi_hal_speaker_is_mine(void) {
     return wasm_speaker_owner != NULL && wasm_speaker_owner == furi_thread_get_current_id();
 }
 
-void furi_hal_speaker_start(float frequency, float volume) {
+static void wasm_speaker_set(float frequency, float volume) {
     wasm_hw_state.speaker_frequency = frequency;
     wasm_hw_state.speaker_volume = volume;
     wasm_hw_state.speaker_seq++;
+
+    WasmSpeakerEvent* event =
+        &wasm_speaker_log.events[wasm_speaker_log.count % WASM_SPEAKER_LOG_SIZE];
+    event->tick = furi_get_tick();
+    event->frequency = frequency;
+    event->volume = volume;
+    wasm_speaker_log.count++;
+}
+
+void furi_hal_speaker_start(float frequency, float volume) {
+    wasm_speaker_set(frequency, volume);
 }
 
 void furi_hal_speaker_set_volume(float volume) {
-    wasm_hw_state.speaker_volume = volume;
-    wasm_hw_state.speaker_seq++;
+    wasm_speaker_set(wasm_hw_state.speaker_frequency, volume);
 }
 
 void furi_hal_speaker_stop(void) {
-    wasm_hw_state.speaker_frequency = 0;
-    wasm_hw_state.speaker_volume = 0;
-    wasm_hw_state.speaker_seq++;
+    /* release stops again, one event is enough */
+    if(wasm_hw_state.speaker_frequency == 0 && wasm_hw_state.speaker_volume == 0) return;
+    wasm_speaker_set(0, 0);
 }
 
 /******************* power: a healthy battery that never runs out *******************/

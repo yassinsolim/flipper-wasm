@@ -27,3 +27,23 @@ typedef struct {
 } WasmHwState;
 
 extern WasmHwState wasm_hw_state;
+
+/*
+ * every speaker change with the tick it happened on. javascript only looks at
+ * the state between steps, so without this a note shorter than one step is
+ * lost and every note length is rounded to the step size.
+ */
+#define WASM_SPEAKER_LOG_SIZE 64u
+
+typedef struct {
+    uint32_t tick;
+    float frequency; /* 0 when the speaker stops */
+    float volume;
+} WasmSpeakerEvent;
+
+typedef struct {
+    uint32_t count; /* events ever logged, the newest is at (count - 1) % size */
+    WasmSpeakerEvent events[WASM_SPEAKER_LOG_SIZE];
+} WasmSpeakerLog;
+
+extern WasmSpeakerLog wasm_speaker_log;
