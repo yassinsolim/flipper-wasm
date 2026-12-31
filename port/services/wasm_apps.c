@@ -32,13 +32,13 @@ extern int32_t snake_game_app(void* p);
 /******************* registry *******************/
 
 static const WasmFap wasm_faps[] = {
-    {"subghz.fap", "Sub-GHz", "subghz", NULL, 2048, wasm_fap_icon_subghz, "the CC1101 radio"},
+    {"subghz.fap", "Sub-GHz", "subghz", wasm_subghz_app, 2048, wasm_fap_icon_subghz, NULL},
     {"lfrfid.fap", "125 kHz RFID", "lfrfid", NULL, 2048, wasm_fap_icon_lfrfid, "the RFID antenna"},
-    {"nfc.fap", "NFC", "nfc", NULL, 2048, wasm_fap_icon_nfc, "the NFC chip"},
-    {"infrared.fap", "Infrared", "infrared", NULL, 2048, wasm_fap_icon_infrared, "an IR LED"},
-    {"gpio.fap", "GPIO", "gpio", NULL, 2048, wasm_fap_icon_gpio, "the GPIO pins"},
+    {"nfc.fap", "NFC", "nfc", wasm_nfc_app, 2048, wasm_fap_icon_nfc, NULL},
+    {"infrared.fap", "Infrared", "infrared", wasm_infrared_app, 2048, wasm_fap_icon_infrared, NULL},
+    {"gpio.fap", "GPIO", "gpio", wasm_gpio_app, 2048, wasm_fap_icon_gpio, NULL},
     {"ibutton.fap", "iButton", "ibutton", NULL, 2048, wasm_fap_icon_ibutton, "the iButton pad"},
-    {"bad_usb.fap", "Bad USB", "bad_usb", NULL, 2048, wasm_fap_icon_bad_usb, "a USB cable"},
+    {"bad_usb.fap", "Bad USB", "bad_usb", wasm_badusb_app, 2048, wasm_fap_icon_bad_usb, NULL},
     {"u2f.fap", "U2F", "u2f", NULL, 2048, wasm_fap_icon_u2f, "a USB cable"},
     {"snake_game.fap", "Snake Game", "snake_game", snake_game_app, 1024, wasm_fap_icon_snake_game, NULL},
 };

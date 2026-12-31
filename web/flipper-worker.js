@@ -134,6 +134,7 @@ async function init({ moduleUrl, wasmUrl, sdUrl, name, storageKey, resetStorage:
             crashed = true;
             post({ type: 'crash', text, where, halt });
         },
+        onFlipperAction: (kind, action) => post({ type: 'action', kind, action }),
         onFlipperPower: (what) => post({ type: 'power', what }),
         preRun: [
             (m) => {

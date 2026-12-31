@@ -87,6 +87,7 @@ set(PORT_SRC
     ${FW}/targets/f7/furi_hal/furi_hal_version_device.c
     ${PORT}/services/storage_ext_posix.c
     ${PORT}/services/wasm_apps.c
+    ${PORT}/services/wasm_room_apps.c
     ${PORT}/platform/applications.c
     ${PORT}/platform/wasm_main.c
     ${GEN}/wasm_fap_icons.c
