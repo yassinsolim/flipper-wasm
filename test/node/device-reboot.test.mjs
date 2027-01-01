@@ -63,3 +63,15 @@ test('a power reset while the device is disposed never spawns', async () => {
     assert.equal(spawns, 0, 'a disposed device rebooted anyway');
     assert.notEqual(device.state, 'running');
 });
+
+test('a second power reset before the first reboots does not double-restart', async () => {
+    const device = new FlipperDevice({ sound: false });
+    let spawns = 0;
+    device.spawn = () => { spawns++; device.booted = true; device.setState('running'); device.ready = Promise.resolve(); };
+    device.setState('running');
+    device.booted = true;
+    device.onWorkerMessage({ type: 'power', what: 'reset' });
+    device.onWorkerMessage({ type: 'power', what: 'reset' });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.equal(spawns, 1, 'the second reset restarted a second time');
+});
